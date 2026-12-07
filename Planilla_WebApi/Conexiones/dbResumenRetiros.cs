@@ -63,21 +63,16 @@ namespace Planilla_WebApi.Conexiones
             // Aguinaldo y vacaciones (ResumenTiposNoRetiro) y descuentos (ResumenTiposDescuento, ya están
             // en la columna Descuentos) no van en ninguno de los dos.
             // Ajustes (ResumenTiposAjuste) van en su columna y se restan del saldo igual que un descuento.
-            // Aparecen también empleados que retiraron en la sucursal aunque el procedimiento no los traiga.
-            foreach (var (empleado, nombre, retiro, ajustes, extras) in RetirosSemana(sucursal, semana))
+            // Empleados de otra sucursal (ej. la 100, los que rotan) que retiraron en esta: sp_Retiros no los
+            // trae porque filtra por la sucursal del empleado. Se muestra su cuenta completa de la semana:
+            // sueldo, descuentos y saldo anterior de su sucursal, y retiros de TODAS las sucursales.
+            foreach (var (empleado, nombre, retiro, ajustes, extras) in RetirosSemana(sucursal, 0, semana))
             {
                 var fila = lista.FirstOrDefault(x => x.Id == empleado);
                 if (fila == null)
                 {
-                    double mensual = SueldoMes(empleado, semana);
-                    fila = new Resumen_Retiro
-                    {
-                        Id = empleado,
-                        Nombre = nombre,
-                        Sueldo = Math.Round(mensual * reglas.ResumenSueldoDiasSemana / reglas.ResumenSueldoDiasMes),
-                        Franco = Math.Round(mensual / reglas.ResumenSueldoDiasMes)
-                    };
-                    lista.Add(fila);
+                    lista.Add(FilaOtraSucursal(empleado, nombre, semana));
+                    continue;
                 }
                 fila.Retiro = retiro;
                 fila.Ajustes = ajustes;
@@ -94,7 +89,8 @@ namespace Planilla_WebApi.Conexiones
         }
 
         // Por empleado: total de retiros de sueldo, de ajustes y de extras de la semana
-        private List<(int Empleado, string Nombre, double Retiro, double Ajustes, double Extras)> RetirosSemana(int sucursal, DateTime semana)
+        // De una sucursal (sucursal > 0) y/o de un empleado en todas las sucursales (empleado > 0)
+        private List<(int Empleado, string Nombre, double Retiro, double Ajustes, double Extras)> RetirosSemana(int sucursal, int empleado, DateTime semana)
         {
             var lista = new List<(int, string, double, double, double)>();
             var reglas = Configuracion.Reglas.Empleados;
@@ -111,9 +107,10 @@ namespace Planilla_WebApi.Conexiones
                 $"SUM(CASE WHEN {ajuste} THEN Importe ELSE 0 END) Ajustes, " +
                 $"SUM(CASE WHEN {sueldo} OR {ajuste} THEN 0 ELSE Importe END) Extras " +
                 "FROM dbEmpleados.dbo.vw_Retiros " +
-                "WHERE Suc=@sucursal AND Semana BETWEEN @semana AND DATEADD(HOUR, @horaCierre, DATEADD(D, 6, @semana)) " +
+                "WHERE (@sucursal = 0 OR Suc=@sucursal) AND (@empleado = 0 OR Empleado=@empleado) AND Semana BETWEEN @semana AND DATEADD(HOUR, @horaCierre, DATEADD(D, 6, @semana)) " +
                 $"AND {excluidos} GROUP BY Empleado";
             cmd.Parameters.Add("@sucursal", SqlDbType.Int).Value = sucursal;
+            cmd.Parameters.Add("@empleado", SqlDbType.Int).Value = empleado;
             cmd.Parameters.Add("@semana", SqlDbType.DateTime).Value = semana.Date;
             cmd.Parameters.Add("@horaCierre", SqlDbType.Int).Value = reglas.RetirosHoraCierreSemana;
 
@@ -128,6 +125,53 @@ namespace Planilla_WebApi.Conexiones
                            reader["Extras"] == DBNull.Value ? 0 : Convert.ToDouble(reader["Extras"])));
             }
             return lista;
+        }
+
+        // Fila de un empleado de otra sucursal: su cuenta completa de la semana
+        Resumen_Retiro FilaOtraSucursal(int empleado, string nombre, DateTime semana)
+        {
+            var reglas = Configuracion.Reglas.Empleados;
+            int sucEmp = 0;
+            var dt = new DataTable();
+            using (var sql = new SqlConnection(cadenaConexion))
+            {
+                sql.Open();
+                using (var cmd = sql.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT Suc FROM dbEmpleados.dbo.Empleados WHERE Id=@id";
+                    cmd.Parameters.Add("@id", SqlDbType.Int).Value = empleado;
+                    object? o = cmd.ExecuteScalar();
+                    if (o != null && o != DBNull.Value) sucEmp = Convert.ToInt32(o);
+                }
+                using (var cmd = sql.CreateCommand())
+                {
+                    cmd.CommandText = "EXEC dbEmpleados.dbo.sp_Retiros @suc, @semana, @empleado";
+                    cmd.Parameters.Add("@suc", SqlDbType.Int).Value = sucEmp;
+                    cmd.Parameters.Add("@semana", SqlDbType.DateTime).Value = semana.Date;
+                    cmd.Parameters.Add("@empleado", SqlDbType.Int).Value = empleado;
+                    using var da = new SqlDataAdapter(cmd);
+                    da.Fill(dt);
+                }
+            }
+
+            DataRow? r = dt.Rows.Cast<DataRow>().FirstOrDefault(x => Convert.ToInt32(Valor(x, "Id")) == empleado);
+            double mensual = r != null ? SueldoMes(r, semana) : SueldoMes(empleado, semana);
+            var fila = new Resumen_Retiro
+            {
+                Id = empleado,
+                Nombre = sucEmp > 0 ? $"{nombre} (suc. {sucEmp})" : nombre,
+                Sueldo = Math.Round(mensual * reglas.ResumenSueldoDiasSemana / reglas.ResumenSueldoDiasMes),
+                Franco = Math.Round(mensual / reglas.ResumenSueldoDiasMes),
+                Descuentos = r != null ? Valor(r, "Descuentos") : 0,
+                Saldo_Ant = r != null ? Valor(r, "Saldo_Ant") : 0
+            };
+            foreach (var (_, _, retiro, ajustes, extras) in RetirosSemana(0, empleado, semana))
+            {
+                fila.Retiro = retiro;
+                fila.Ajustes = ajustes;
+                fila.Extras = extras;
+            }
+            return fila;
         }
 
         // Sueldo mensual de la fila de sp_Retiros. El procedimiento toma el sueldo con fecha <= lunes,
