@@ -47,11 +47,11 @@ namespace Planilla_WebApi.Conexiones
                     Nombre = r.Table.Columns.Contains("Nombre") ? r["Nombre"].ToString() ?? "" : "",
                     // El procedimiento trae el sueldo mensual; cobran por semana:
                     // semanal = mensual * DiasSemana / DiasMes (Reglas:Empleados:ResumenSueldoDiasSemana / ResumenSueldoDiasMes)
-                    Sueldo = Math.Round(Valor(r, "Sueldo") * reglas.ResumenSueldoDiasSemana / reglas.ResumenSueldoDiasMes),
+                    Sueldo = Math.Round(SueldoMes(r, semana) * reglas.ResumenSueldoDiasSemana / reglas.ResumenSueldoDiasMes),
                     Descuentos = Valor(r, "Descuentos"),
                     Saldo_Ant = Valor(r, "Saldo_Ant"),
                     // Franco = valor del día = sueldo mensual / DiasMes (el procedimiento lo divide por 7)
-                    Franco = Math.Round(Valor(r, "Sueldo") / reglas.ResumenSueldoDiasMes),
+                    Franco = Math.Round(SueldoMes(r, semana) / reglas.ResumenSueldoDiasMes),
                     Ret_Fr = Valor(r, "Ret_Fr"),
                     Aguinaldo = Valor(r, "Aguinaldo"),
                     Retiro_Ag = Valor(r, "Retiro_Ag")
@@ -62,43 +62,54 @@ namespace Planilla_WebApi.Conexiones
             // Franco, feriado trabajado, bono, etc. son "Extras": se muestran aparte y no entran en el saldo.
             // Aguinaldo y vacaciones (ResumenTiposNoRetiro) y descuentos (ResumenTiposDescuento, ya están
             // en la columna Descuentos) no van en ninguno de los dos.
+            // Ajustes (ResumenTiposAjuste) van en su columna y se restan del saldo igual que un descuento.
             // Aparecen también empleados que retiraron en la sucursal aunque el procedimiento no los traiga.
-            foreach (var (empleado, nombre, retiro, extras) in RetirosSemana(sucursal, semana))
+            foreach (var (empleado, nombre, retiro, ajustes, extras) in RetirosSemana(sucursal, semana))
             {
                 var fila = lista.FirstOrDefault(x => x.Id == empleado);
                 if (fila == null)
                 {
-                    fila = new Resumen_Retiro { Id = empleado, Nombre = nombre };
+                    double mensual = SueldoMes(empleado, semana);
+                    fila = new Resumen_Retiro
+                    {
+                        Id = empleado,
+                        Nombre = nombre,
+                        Sueldo = Math.Round(mensual * reglas.ResumenSueldoDiasSemana / reglas.ResumenSueldoDiasMes),
+                        Franco = Math.Round(mensual / reglas.ResumenSueldoDiasMes)
+                    };
                     lista.Add(fila);
                 }
                 fila.Retiro = retiro;
+                fila.Ajustes = ajustes;
                 fila.Extras = extras;
             }
 
             foreach (var fila in lista)
             {
-                // Sueldo semanal - retiros de sueldo - Descuentos + Saldo_Ant (los extras no cuentan)
-                fila.Saldo = fila.Sueldo - fila.Retiro - fila.Descuentos + fila.Saldo_Ant;
+                // Sueldo semanal - retiros de sueldo - Descuentos - Ajustes + Saldo_Ant (los extras no cuentan)
+                fila.Saldo = fila.Sueldo - fila.Retiro - fila.Descuentos - fila.Ajustes + fila.Saldo_Ant;
             }
 
             return lista.OrderBy(x => x.Nombre).ToList();
         }
 
-        // Por empleado: total de retiros de sueldo y total de extras de la semana
-        private List<(int Empleado, string Nombre, double Retiro, double Extras)> RetirosSemana(int sucursal, DateTime semana)
+        // Por empleado: total de retiros de sueldo, de ajustes y de extras de la semana
+        private List<(int Empleado, string Nombre, double Retiro, double Ajustes, double Extras)> RetirosSemana(int sucursal, DateTime semana)
         {
-            var lista = new List<(int, string, double, double)>();
+            var lista = new List<(int, string, double, double, double)>();
             var reglas = Configuracion.Reglas.Empleados;
 
             using var sql = new SqlConnection(cadenaConexion);
             using var cmd = sql.CreateCommand();
             string sueldo = SqlLista.In(cmd.Parameters, "Tipo", "sueldo", reglas.ResumenTiposSueldo!);
+            string ajuste = SqlLista.In(cmd.Parameters, "Tipo", "ajuste", reglas.ResumenTiposAjuste!);
             string excluidos = SqlLista.NotIn(cmd.Parameters, "Tipo", "tipo",
                 reglas.ResumenTiposNoRetiro!.Concat(reglas.ResumenTiposDescuento!));
             cmd.CommandText =
                 "SELECT Empleado, MAX(Nombre) Nombre, " +
                 $"SUM(CASE WHEN {sueldo} THEN Importe ELSE 0 END) Retiro, " +
-                $"SUM(CASE WHEN {sueldo} THEN 0 ELSE Importe END) Extras " +
+                $"SUM(CASE WHEN {ajuste} THEN Importe ELSE 0 END) Ajustes, " +
+                $"SUM(CASE WHEN {sueldo} OR {ajuste} THEN 0 ELSE Importe END) Extras " +
                 "FROM dbEmpleados.dbo.vw_Retiros " +
                 "WHERE Suc=@sucursal AND Semana BETWEEN @semana AND DATEADD(HOUR, @horaCierre, DATEADD(D, 6, @semana)) " +
                 $"AND {excluidos} GROUP BY Empleado";
@@ -113,9 +124,34 @@ namespace Planilla_WebApi.Conexiones
                 lista.Add((Convert.ToInt32(reader["Empleado"]),
                            reader["Nombre"]?.ToString() ?? "",
                            reader["Retiro"] == DBNull.Value ? 0 : Convert.ToDouble(reader["Retiro"]),
+                           reader["Ajustes"] == DBNull.Value ? 0 : Convert.ToDouble(reader["Ajustes"]),
                            reader["Extras"] == DBNull.Value ? 0 : Convert.ToDouble(reader["Extras"])));
             }
             return lista;
+        }
+
+        // Sueldo mensual de la fila de sp_Retiros. El procedimiento toma el sueldo con fecha <= lunes,
+        // así que a las altas con el sueldo cargado después del lunes les da 0: en ese caso se busca aparte.
+        double SueldoMes(DataRow r, DateTime semana)
+        {
+            double mensual = Valor(r, "Sueldo");
+            return mensual != 0 ? mensual : SueldoMes(Convert.ToInt32(Valor(r, "Id")), semana);
+        }
+
+        // Último Sueldo Mes (Reglas:Empleados:ResumenTipoSueldoMes) hasta el domingo de la semana; si no hay, el primero que tenga
+        double SueldoMes(int empleado, DateTime semana)
+        {
+            using var sql = new SqlConnection(cadenaConexion);
+            using var cmd = sql.CreateCommand();
+            cmd.CommandText =
+                "SELECT TOP 1 ISNULL(Sueldo, 0) FROM dbEmpleados.dbo.Sueldos WHERE Empleado=@empleado AND Tipo=@tipo " +
+                "ORDER BY CASE WHEN Fecha<=@hasta THEN 0 ELSE 1 END, CASE WHEN Fecha<=@hasta THEN Fecha END DESC, Fecha";
+            cmd.Parameters.Add("@empleado", SqlDbType.Int).Value = empleado;
+            cmd.Parameters.Add("@tipo", SqlDbType.Int).Value = Configuracion.Reglas.Empleados.ResumenTipoSueldoMes;
+            cmd.Parameters.Add("@hasta", SqlDbType.DateTime).Value = semana.Date.AddDays(6);
+            sql.Open();
+            object? d = cmd.ExecuteScalar();
+            return d == null || d == DBNull.Value ? 0 : Convert.ToDouble(d);
         }
 
         // Número de la columna, o 0 si no existe o viene vacía

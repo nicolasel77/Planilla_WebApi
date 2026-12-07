@@ -11,8 +11,10 @@ namespace Planilla_WebApi.Modelos
         // Franco, feriado trabajado, bono, etc.: se muestran aparte, no entran en el saldo
         public double Extras { get; set; }
         public double Descuentos { get; set; }
+        // Ajustes (tipo 10): igual que un descuento, se restan del saldo
+        public double Ajustes { get; set; }
         public double Saldo_Ant { get; set; }
-        // Sueldo - Retiro (de sueldo) - Descuentos + Saldo_Ant
+        // Sueldo - Retiro (de sueldo) - Descuentos - Ajustes + Saldo_Ant
         public double Saldo { get; set; }
         public double Franco { get; set; }
         public double Ret_Fr { get; set; }
