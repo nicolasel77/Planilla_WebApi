@@ -60,7 +60,8 @@
 
             Empleados.ResumenTiposNoRetiro ??= new[] { 4, 5, 40 };
             Empleados.ResumenTiposSueldo ??= new[] { 1 };
-            Empleados.ResumenTiposDescuento ??= new[] { 6 };
+            Empleados.ResumenTiposDescuento ??= new[] { 6, 7 };
+            Empleados.ResumenTiposAjuste ??= new[] { 10 };
             Empleados.NivelesEligenSucursalResumen ??= new[] { 10, 100 };
             Franquicia.SueldosTiposRetiroExcluidos ??= new[] { 2, 5, 6, 10, 12 };
             Franquicia.InsumosTiposProducto ??= new[] { 8, 9, 10 };
@@ -113,9 +114,19 @@
         public int[]? ResumenTiposSueldo { get; set; }
 
         /// <summary>
-        /// Tipos que ya van en la columna Descuentos (6, el que carga el programa Retiros); no se cuentan como extras.
+        /// Tipos que ya van en la columna Descuentos de sp_Retiros (6 descuentos, 7 pago de préstamo); no se cuentan como extras.
         /// </summary>
         public int[]? ResumenTiposDescuento { get; set; }
+
+        /// <summary>
+        /// Tipos de ajuste (10): funcionan igual que un descuento, se restan del saldo (como en f_Saldo). Van en su columna.
+        /// </summary>
+        public int[]? ResumenTiposAjuste { get; set; }
+
+        /// <summary>
+        /// Tipo de sueldo "Sueldo Mes" en dbEmpleados.dbo.TipoSueldos (los otros son adelanto, plus feriado, a prueba, baja).
+        /// </summary>
+        public int ResumenTipoSueldoMes { get; set; } = 1;
 
         /// <summary>
         /// El sueldo de sp_Retiros es mensual y cobran por semana: en el resumen se muestra
