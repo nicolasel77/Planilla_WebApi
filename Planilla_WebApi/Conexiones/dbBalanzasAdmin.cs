@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.SqlClient;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Planilla_WebApi.Services;
 
 namespace Planilla_WebApi.Conexiones
@@ -64,6 +65,61 @@ namespace Planilla_WebApi.Conexiones
                 resultados.Add(filas);
             } while (rd.NextResult());
             return resultados;
+        }
+
+        static DateTime ultimaSincronizacion = DateTime.MinValue;
+        static readonly SemaphoreSlim sincronizando = new(1, 1);
+
+        /// <summary>
+        /// Copia productos y rubros de dbDatos (dbo.Productos y dbo.TipoProductos, los de Programa1) a la base de
+        /// balanzas: id y PLU = Productos.Id. Lo hace como mucho una vez por minuto salvo forzar.
+        /// Devuelve un aviso (por ejemplo, productos que quedaron sin PLU) o null.
+        /// </summary>
+        internal string? SincronizarProductos(bool forzar = false)
+        {
+            if (!forzar && DateTime.Now - ultimaSincronizacion < TimeSpan.FromMinutes(1))
+            {
+                return null;
+            }
+            sincronizando.Wait();
+            try
+            {
+                if (!forzar && DateTime.Now - ultimaSincronizacion < TimeSpan.FromMinutes(1))
+                {
+                    return null;
+                }
+                var datos = new XElement("d");
+                using (var sql = new SqlConnection(cadena))
+                using (var cmd = new SqlCommand(@"SELECT Id, Nombre FROM dbo.TipoProductos;
+                    SELECT Id, Nombre, Ver, Id_Tipo, Pesable, Multiplicador FROM dbo.Productos;", sql))
+                {
+                    sql.Open();
+                    using var rd = cmd.ExecuteReader();
+                    while (rd.Read())
+                    {
+                        datos.Add(new XElement("t", new XAttribute("id", Convert.ToInt32(rd["Id"])),
+                            new XAttribute("n", Convert.ToString(rd["Nombre"]) ?? "")));
+                    }
+                    rd.NextResult();
+                    while (rd.Read())
+                    {
+                        datos.Add(new XElement("p",
+                            new XAttribute("id", Convert.ToInt32(rd["Id"])),
+                            new XAttribute("n", Convert.ToString(rd["Nombre"]) ?? ""),
+                            new XAttribute("v", rd["Ver"] != DBNull.Value && Convert.ToBoolean(rd["Ver"]) ? 1 : 0),
+                            new XAttribute("t", rd["Id_Tipo"] == DBNull.Value ? 0 : Convert.ToInt32(rd["Id_Tipo"])),
+                            new XAttribute("s", rd["Pesable"] != DBNull.Value && Convert.ToBoolean(rd["Pesable"]) ? 1 : 0),
+                            new XAttribute("m", rd["Multiplicador"] == DBNull.Value ? 1 : Convert.ToDouble(rd["Multiplicador"]))));
+                    }
+                }
+                var (problema, _) = Guardar("spWebSincronizarProductos", ("Datos", datos.ToString(SaveOptions.DisableFormatting)));
+                ultimaSincronizacion = DateTime.Now;
+                return problema;
+            }
+            finally
+            {
+                sincronizando.Release();
+            }
         }
 
         /// <summary>Para los que guardan: (Problema, Id). Problema null = se guardó.</summary>

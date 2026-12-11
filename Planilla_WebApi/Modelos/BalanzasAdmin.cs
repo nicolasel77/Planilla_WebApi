@@ -12,17 +12,6 @@ namespace Planilla_WebApi.Modelos
         public bool activa { get; set; } = true;
     }
 
-    public class ProductoBalanzaEditar
-    {
-        public int idProducto { get; set; }
-        public int plu { get; set; }
-        public string nombre { get; set; } = "";
-        public bool pesable { get; set; } = true;
-        public bool ver { get; set; } = true;
-        public double multiplicador { get; set; } = 1;
-        public int? idTipo { get; set; }
-    }
-
     public class PrecioBalanza
     {
         public int id { get; set; }
