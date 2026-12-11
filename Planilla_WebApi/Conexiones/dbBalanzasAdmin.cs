@@ -122,6 +122,55 @@ namespace Planilla_WebApi.Conexiones
             }
         }
 
+        static readonly Dictionary<int, DateTime> ultimosPrecios = new();
+
+        /// <summary>
+        /// Copia a la base de balanzas los precios de franquicia de hoy (dbDatos: dbo.f_Precio_fr, tabla
+        /// Precios_Franquicia) de esas sucursales. Cada sucursal, como mucho una vez por minuto salvo forzar.
+        /// Devuelve cuántos precios cambiaron.
+        /// </summary>
+        internal int SincronizarPrecios(IEnumerable<int> sucursales, bool forzar = false)
+        {
+            sincronizando.Wait();
+            try
+            {
+                var pendientes = sucursales.Where(s => s > 0).Distinct()
+                    .Where(s => forzar || !ultimosPrecios.TryGetValue(s, out var u) || DateTime.Now - u >= TimeSpan.FromMinutes(1))
+                    .ToList();
+                if (pendientes.Count == 0)
+                {
+                    return 0;
+                }
+                var datos = new XElement("d");
+                using (var sql = new SqlConnection(cadena))
+                {
+                    sql.Open();
+                    foreach (var suc in pendientes)
+                    {
+                        using var cmd = new SqlCommand(
+                            "SELECT P.Id, dbo.f_Precio_fr(GETDATE(), @suc, P.Id) AS Precio FROM dbo.Productos P WHERE P.Ver = 1", sql);
+                        cmd.Parameters.AddWithValue("@suc", suc);
+                        using var rd = cmd.ExecuteReader();
+                        while (rd.Read())
+                        {
+                            if (rd["Precio"] == DBNull.Value) continue;
+                            var precio = Convert.ToDecimal(rd["Precio"]);
+                            if (precio <= 0) continue;
+                            datos.Add(new XElement("r", new XAttribute("s", suc), new XAttribute("p", Convert.ToInt32(rd["Id"])),
+                                new XAttribute("v", precio.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))));
+                        }
+                    }
+                }
+                var (_, cambiados) = Guardar("spWebSincronizarPrecios", ("Datos", datos.ToString(SaveOptions.DisableFormatting)));
+                foreach (var suc in pendientes) { ultimosPrecios[suc] = DateTime.Now; }
+                return cambiados ?? 0;
+            }
+            finally
+            {
+                sincronizando.Release();
+            }
+        }
+
         /// <summary>Para los que guardan: (Problema, Id). Problema null = se guardó.</summary>
         internal (string? Problema, int? Id) Guardar(string nombre, params (string Nombre, object? Valor)[] parametros)
         {

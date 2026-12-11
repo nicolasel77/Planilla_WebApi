@@ -30,6 +30,10 @@
     precios y antes de cada envío. Mismo número: id_producto = Productos.Id, PLU (Alias) = Productos.Id,
     id_tipo = Id_Tipo; Ver, Pesable y Multiplicador iguales. Nunca borra productos (se perderían ventas): uno que
     ya no está en dbDatos queda oculto.
+
+    Precios: son los de franquicia de dbDatos (dbo.f_Precio_fr, tabla Precios_Franquicia, se cargan en Programa1);
+    el franquiciado no los cambia. La API los pasa a dbo.spWebSincronizarPrecios (creado acá) antes de mostrarlos
+    y antes de cada envío: si el precio de hoy cambió, se guarda con fecha de hoy en la base de balanzas.
 */
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
@@ -170,3 +174,53 @@ GO
 GRANT EXECUTE ON dbo.spWebSincronizarProductos TO SistemaWeb;
 GO
 
+
+/* ------------------------------------------------------------------
+   Precios de franquicia desde dbDatos (los manda la API en XML):
+     <d><r s="1" p="101" v="16500.00"/>...</d>     s = sucursal, p = producto, v = precio
+   Sólo guarda (con fecha de hoy) los que cambiaron. Precio 0 o vacío = sin precio en dbDatos: no se toca.
+   Devuelve (Problema, Id): Id = cantidad de precios que cambiaron.
+   ------------------------------------------------------------------ */
+IF OBJECT_ID('dbo.spWebSincronizarPrecios') IS NULL
+    EXEC ('CREATE PROCEDURE dbo.spWebSincronizarPrecios AS RETURN 0;');
+GO
+ALTER PROCEDURE dbo.spWebSincronizarPrecios
+    @Datos xml
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @hoy date = CAST(GETDATE() AS date);
+
+    DECLARE @r TABLE (Suc int NOT NULL, Prod int NOT NULL, Precio decimal(14,2) NOT NULL, PRIMARY KEY (Suc, Prod));
+    INSERT INTO @r
+    SELECT DISTINCT x.value('@s', 'int'), x.value('@p', 'int'), x.value('@v', 'decimal(14,2)')
+    FROM @Datos.nodes('/d/r') a(x)
+    WHERE x.value('@v', 'decimal(14,2)') > 0;
+
+    -- Sólo sucursales y productos que existen en la base de balanzas
+    DELETE r FROM @r r
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.sucursales s WHERE s.id_sucursal = r.Suc)
+       OR NOT EXISTS (SELECT 1 FROM dbo.productos p WHERE p.id_producto = r.Prod);
+
+    -- Los que ya tienen ese mismo precio vigente no se tocan
+    DELETE r FROM @r r
+    CROSS APPLY (SELECT TOP 1 pr.precio FROM dbo.precios pr
+                 WHERE pr.id_sucursal = r.Suc AND pr.id_producto = r.Prod AND pr.fecha <= @hoy AND pr.precio IS NOT NULL
+                 ORDER BY pr.fecha DESC, pr.id DESC) u
+    WHERE CAST(u.precio AS decimal(14,2)) = r.Precio;
+
+    BEGIN TRAN;
+    UPDATE pr SET precio = r.Precio
+    FROM dbo.precios pr JOIN @r r ON r.Suc = pr.id_sucursal AND r.Prod = pr.id_producto
+    WHERE pr.fecha = @hoy;
+    INSERT INTO dbo.precios (fecha, id_sucursal, id_producto, precio)
+    SELECT @hoy, r.Suc, r.Prod, r.Precio FROM @r r
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.precios pr WHERE pr.fecha = @hoy AND pr.id_sucursal = r.Suc AND pr.id_producto = r.Prod);
+    COMMIT;
+
+    SELECT CAST(NULL AS nvarchar(300)) AS Problema, (SELECT COUNT(*) FROM @r) AS Id;
+END;
+GO
+GRANT EXECUTE ON dbo.spWebSincronizarPrecios TO SistemaWeb;
+GO

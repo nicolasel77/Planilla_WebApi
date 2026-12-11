@@ -24,7 +24,11 @@ namespace Planilla_WebApi.Controllers
         // GET api/Balanzas/Permiso — si el usuario ve lo de balanzas (la web muestra u oculta el menú)
         [HttpGet("Permiso")]
         [SoloUsuariosBalanzas(Ignorar = true)]
-        public ActionResult GetPermiso() => Ok(new { permitido = SoloUsuariosBalanzasAttribute.Permitido(HttpContext) });
+        public ActionResult GetPermiso() => Ok(new
+        {
+            permitido = SoloUsuariosBalanzasAttribute.Permitido(HttpContext),
+            administrador = SoloUsuariosBalanzasAttribute.EsAdministrador(HttpContext)
+        });
 
         // GET api/Balanzas/Resumen?sucursal=25&desde=2026-11-30&hasta=2026-12-06   (sucursal 0 = todas)
         [HttpGet("Resumen")]

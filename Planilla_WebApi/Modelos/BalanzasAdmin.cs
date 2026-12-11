@@ -12,19 +12,6 @@ namespace Planilla_WebApi.Modelos
         public bool activa { get; set; } = true;
     }
 
-    public class PrecioBalanza
-    {
-        public int id { get; set; }
-        public decimal precio { get; set; }
-    }
-
-    public class PreciosBalanzaGuardar
-    {
-        public List<int> sucursales { get; set; } = new();
-        public List<PrecioBalanza> precios { get; set; } = new();
-        public bool enviar { get; set; }
-    }
-
     public class EnvioBalanzaPedir
     {
         public string tipo { get; set; } = "P";   // P precios, S sincronizar
