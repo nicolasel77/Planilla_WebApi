@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Planilla_WebApi.Conexiones;
@@ -8,8 +7,10 @@ using Planilla_WebApi.Services;
 namespace Planilla_WebApi.Controllers
 {
     // Panel de administración de las balanzas de la franquicia (su base de balanzas en 192.168.1.11, ver
-    // Scripts/Balanzas_Franquicia.sql). Solo para nivel mayor a Reglas:Balanzas:NivelMinimo, que
-    // administran todas las sucursales: por eso no aplica la restricción por sucursal.
+    // Scripts/Balanzas_Franquicia.sql). Lo ven los de nivel mayor a Reglas:Balanzas:NivelMinimo; un usuario de
+    // franquicia ve sólo su sucursal. Mandar a las balanzas o configurarlas: sólo administradores
+    // ([SoloAdministradoresBalanzas]: los que ven todas las sucursales). Productos y precios salen de dbDatos
+    // (Programa1) y nadie los cambia desde acá.
     [Route("api/[controller]")]
     [ApiController]
     [SoloUsuariosBalanzas]
@@ -54,16 +55,29 @@ namespace Planilla_WebApi.Controllers
 
         static string Lista(IEnumerable<int> ids) => string.Join(",", ids.Where(i => i > 0).Distinct());
 
+        // null = ve todas; si no, la única sucursal que puede ver
+        int? Propia => SoloUsuariosBalanzasAttribute.EsAdministrador(HttpContext) ? null : RestriccionSucursal.SucursalPermitida(HttpContext);
+
         // GET api/BalanzasAdmin/Sucursales — sucursales (mismo número que en dbDatos) y sus balanzas
         [HttpGet("Sucursales")]
         public ActionResult GetSucursales() => Leer(db =>
         {
             var r = db.Ejecutar("spWebSucursales");
-            return new { sucursales = r[0], balanzas = r.Count > 1 ? r[1] : new() };
+            var sucursales = r[0];
+            var balanzas = r.Count > 1 ? r[1] : new();
+            var propia = Propia;
+            if (propia != null)
+            {
+                bool deLaPropia(Dictionary<string, object?> f) => RestriccionSucursal.MismaSucursal(Convert.ToInt32(f["idSucursal"]), propia.Value);
+                sucursales = sucursales.Where(deLaPropia).ToList();
+                balanzas = balanzas.Where(deLaPropia).ToList();
+            }
+            return new { sucursales, balanzas, administrador = propia == null };
         });
 
         // PUT api/BalanzasAdmin/Balanza — IP, puerto, nombre, leer ventas y activa de una balanza que ya existe
         [HttpPut("Balanza")]
+        [SoloAdministradoresBalanzas]
         public ActionResult PutBalanza([FromBody] BalanzaEditar b) => Guardar("spWebGuardarBalanza",
             ("IdBalanza", b.idBalanza), ("Ip", b.ip), ("Puerto", b.puerto), ("Nombre", b.nombre), ("LeerVentas", b.leerVentas),
             ("Activa", b.activa), ("Usuario", Usuario));
@@ -82,27 +96,38 @@ namespace Planilla_WebApi.Controllers
 
         // GET api/BalanzasAdmin/Precios?idSucursal=1 — precios vigentes hoy en esa sucursal
         [HttpGet("Precios")]
-        public ActionResult GetPrecios(int idSucursal) => Leer(db => { db.SincronizarProductos(); return db.Ejecutar("spWebPrecios", ("IdSucursal", idSucursal))[0]; });
-
-        // POST api/BalanzasAdmin/Precios — guarda con fecha de hoy en las sucursales elegidas; enviar = también a las balanzas
-        [HttpPost("Precios")]
-        public ActionResult PostPrecios([FromBody] PreciosBalanzaGuardar g)
+        public ActionResult GetPrecios(int idSucursal)
         {
-            if (g.precios.Count > 2000)
+            var propia = Propia;
+            if (propia != null && !RestriccionSucursal.MismaSucursal(idSucursal, propia.Value))
             {
-                return BadRequest("Demasiados precios de una vez.");
+                return StatusCode(StatusCodes.Status403Forbidden, "Sólo podés ver los precios de tu sucursal.");
             }
-            var texto = string.Join(";", g.precios.Select(p => p.id + "=" + p.precio.ToString(CultureInfo.InvariantCulture)));
-            return Guardar("spWebGuardarPrecios", ("Sucursales", Lista(g.sucursales)), ("Precios", texto), ("Enviar", g.enviar), ("Usuario", Usuario));
+            return Leer(db =>
+            {
+                db.SincronizarProductos();
+                db.SincronizarPrecios(new[] { idSucursal });
+                return db.Ejecutar("spWebPrecios", ("IdSucursal", idSucursal))[0];
+            });
         }
 
         // POST api/BalanzasAdmin/Envio — pedir un envío: P precios vigentes (productos o todos) o S sincronizar
         [HttpPost("Envio")]
+        [SoloAdministradoresBalanzas]
         public ActionResult PostEnvio([FromBody] EnvioBalanzaPedir e)
         {
-            // Que vaya con los productos de dbDatos al día (si falla, se manda con lo que ya estaba copiado)
-            try { new dbBalanzasAdmin(_conexion).SincronizarProductos(); }
-            catch (Exception ex) { Console.WriteLine(ex.Message); }
+            // Que vaya con productos y precios de dbDatos al día
+            try
+            {
+                var db = new dbBalanzasAdmin(_conexion);
+                db.SincronizarProductos(true);
+                db.SincronizarPrecios(e.sucursales, true);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex.Message);
+                return StatusCode(StatusCodes.Status502BadGateway, "No se pudieron traer productos y precios de dbDatos: no se mandó nada. " + ex.Message);
+            }
 
             string descripcion = e.tipo == "S"
                 ? (e.sobrantesEnCero ? "Sincronizar desde Sistema-Web (sin borrar)" : "Sincronizar desde Sistema-Web")
@@ -114,6 +139,7 @@ namespace Planilla_WebApi.Controllers
 
         // GET api/BalanzasAdmin/Envios — últimos envíos y pedidos hechos desde Sistema-Web
         [HttpGet("Envios")]
+        [SoloAdministradoresBalanzas]
         public ActionResult GetEnvios() => Leer(db =>
         {
             var r = db.Ejecutar("spWebEnvios", ("Cantidad", 30));
@@ -122,10 +148,12 @@ namespace Planilla_WebApi.Controllers
 
         // GET api/BalanzasAdmin/Envios/12 — cómo va cada balanza de un envío
         [HttpGet("Envios/{idEnvio:int}")]
+        [SoloAdministradoresBalanzas]
         public ActionResult GetEnvio(int idEnvio) => Leer(db => db.Ejecutar("spWebEnvioEquipos", ("IdEnvio", idEnvio))[0]);
 
         // POST api/BalanzasAdmin/Envios/12/Reintentar?idBalanza=3 (sin idBalanza = todas las que fallaron)
         [HttpPost("Envios/{idEnvio:int}/Reintentar")]
+        [SoloAdministradoresBalanzas]
         public ActionResult PostReintentar(int idEnvio, int? idBalanza) =>
             Guardar("spWebReintentarEnvio", ("IdEnvio", idEnvio), ("IdBalanza", idBalanza));
     }

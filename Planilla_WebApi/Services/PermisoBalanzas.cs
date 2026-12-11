@@ -33,6 +33,13 @@ namespace Planilla_WebApi.Services
             return nivel != null && nivel.Value > reglas.NivelMinimo;
         }
 
+        /// <summary>
+        /// Administrador de balanzas: además de tener permiso, ve todas las sucursales (no es un usuario de
+        /// sucursal o franquicia restringido a la suya). Sólo ellos mandan cosas a las balanzas o las configuran.
+        /// </summary>
+        public static bool EsAdministrador(HttpContext http) =>
+            Permitido(http) && RestriccionSucursal.SucursalPermitida(http) == null;
+
         public void OnAuthorization(AuthorizationFilterContext context)
         {
             // El atributo de la acción manda sobre el del controlador
@@ -44,6 +51,23 @@ namespace Planilla_WebApi.Services
             if (!Permitido(context.HttpContext))
             {
                 context.Result = new ObjectResult(Mensaje) { StatusCode = StatusCodes.Status403Forbidden };
+            }
+        }
+    }
+}
+
+namespace Planilla_WebApi.Services
+{
+    /// <summary>Sólo administradores de balanzas (ver SoloUsuariosBalanzasAttribute.EsAdministrador). Al resto, 403.</summary>
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
+    public class SoloAdministradoresBalanzasAttribute : Attribute, IAuthorizationFilter
+    {
+        public void OnAuthorization(AuthorizationFilterContext context)
+        {
+            if (!SoloUsuariosBalanzasAttribute.EsAdministrador(context.HttpContext))
+            {
+                context.Result = new ObjectResult("Sólo un administrador puede mandar cosas a las balanzas o cambiarlas.")
+                { StatusCode = StatusCodes.Status403Forbidden };
             }
         }
     }
