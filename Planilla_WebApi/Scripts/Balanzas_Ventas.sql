@@ -18,15 +18,19 @@
     Se puede correr más de una vez. Anda en SQL Server 2012 o más nuevo.
 
     ANTES de correrlo, una sola vez:
-      a) En 100.115.164.56 (dbBalanza), un usuario de SOLO LECTURA para la copia:
-             CREATE LOGIN lector_dbdatos WITH PASSWORD = '<clave>';
-             USE dbBalanza; CREATE USER lector_dbdatos FOR LOGIN lector_dbdatos;
-             ALTER ROLE db_datareader ADD MEMBER lector_dbdatos;
+      a) En 100.115.164.56 (dbBalanza), un usuario para Sistema-Web: lee las tablas para la copia y ejecuta los
+         procedimientos spWeb* del panel de balanzas (rol SistemaWeb, lo crea Balanza26/Oficina/sql/036_pedidos_web.sql,
+         que ya viene en actualizar-base.sql):
+             CREATE LOGIN sistemaweb_dbdatos WITH PASSWORD = '<clave>';
+             USE dbBalanza; CREATE USER sistemaweb_dbdatos FOR LOGIN sistemaweb_dbdatos;
+             ALTER ROLE db_datareader ADD MEMBER sistemaweb_dbdatos;
+             ALTER ROLE SistemaWeb ADD MEMBER sistemaweb_dbdatos;
       b) En 192.168.1.11, el servidor vinculado BALANZAS (cambiar <clave>):
              EXEC sp_addlinkedserver @server = N'BALANZAS', @srvproduct = N'', @provider = N'SQLNCLI11',
                                      @datasrc = N'100.115.164.56';
              EXEC sp_addlinkedsrvlogin @rmtsrvname = N'BALANZAS', @useself = N'False',
-                                       @rmtuser = N'lector_dbdatos', @rmtpassword = N'<clave>';
+                                       @rmtuser = N'sistemaweb_dbdatos', @rmtpassword = N'<clave>';
+             EXEC sp_serveroption N'BALANZAS', N'rpc out', N'true';   -- para el panel de balanzas (spWeb*)
              -- Si SQLNCLI11 no está instalado, usar @provider = N'MSOLEDBSQL'.
              -- Probar: SELECT TOP 5 * FROM BALANZAS.dbBalanza.dbo.Ventas ORDER BY IdVenta DESC;
       c) Programar la copia cada 15 minutos (ver el final del script).

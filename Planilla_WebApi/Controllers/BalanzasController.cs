@@ -8,8 +8,10 @@ namespace Planilla_WebApi.Controllers
     // Ventas de las balanzas de El Plateado (dbBalanza), copiadas a dbDatos por dbo.sp_Balanzas_Copiar.
     // Las ve Sistema-Web › Franquicia › Ventas de balanzas. Pide token (política por defecto de la API) y
     // RestriccionSucursalFilter no deja que un usuario de sucursal o franquicia pida otra sucursal ni "todas" (0).
+    // Solo para Reglas:Balanzas:Usuarios (administrador / sistemas), salvo Permiso.
     [Route("api/[controller]")]
     [ApiController]
+    [SoloUsuariosBalanzas]
     public class BalanzasController : ControllerBase
     {
         private readonly string _conexion;
@@ -18,6 +20,11 @@ namespace Planilla_WebApi.Controllers
         {
             _conexion = configuration.GetConnectionString("DefaultConnection") ?? "";
         }
+
+        // GET api/Balanzas/Permiso — si el usuario ve lo de balanzas (la web muestra u oculta el menú)
+        [HttpGet("Permiso")]
+        [SoloUsuariosBalanzas(Ignorar = true)]
+        public ActionResult GetPermiso() => Ok(new { permitido = SoloUsuariosBalanzasAttribute.Permitido(HttpContext) });
 
         // GET api/Balanzas/Resumen?sucursal=25&desde=2026-11-30&hasta=2026-12-06   (sucursal 0 = todas)
         [HttpGet("Resumen")]
