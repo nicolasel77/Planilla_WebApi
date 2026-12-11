@@ -12,7 +12,8 @@
          (para actualizarla más adelante: sql/actualizar-base.sql, igual que la de El Plateado).
       2. Elegir arriba la base dbBalanzaFranquicia y correr ESTE script (F5). Copia las sucursales de dbDatos con
          el mismo número y le da a la API permiso para ejecutar los procedimientos spWeb* (rol SistemaWeb).
-         Cambiar @UsuarioApi por el usuario de SQL de la cadena DefaultConnection de la API.
+         Cambiar @UsuarioApi por el usuario de SQL de la cadena DefaultConnection de la API (el "User Id" del
+         appsettings.json, por ejemplo Nikorasu; NO el usuario con el que se entra a la web).
       3. En appsettings.json de la API:  "Reglas": { "Balanzas": { "Base": "dbBalanzaFranquicia", ... } }
       4. En cada sucursal con balanzas: el lector de Balanza26 (LectorBalanzas) apuntando a dbBalanzaFranquicia,
          y las balanzas cargadas (Sistema-Web › Administrar balanzas › Balanzas, o Balanza26).
@@ -20,6 +21,7 @@
          (OficinaWeb) con ConnectionStrings:dbBalanza apuntando a dbBalanzaFranquicia. Es la que arma los envíos
          que pide la web (Servicios/PedidosWeb.cs).
 
+    Anda desde SQL Server 2012 (no usa CREATE OR ALTER).
     Se puede correr más de una vez (vuelve a copiar nombres y sucursales nuevas). Sucursales con Ver = 0 en
     dbDatos quedan ocultas.
 
@@ -58,7 +60,9 @@ WHERE ISNULL(b.nombre_sucursal, '') <> LEFT(s.Nombre, 100) OR b.ver <> ISNULL(s.
 COMMIT;
 
 -- Permiso para la API: sólo ejecutar los spWeb* (no lee ni cambia tablas directo)
-IF @UsuarioApi <> N'<usuario de la API>'
+IF @UsuarioApi <> N'<usuario de la API>' AND SUSER_ID(@UsuarioApi) IS NULL
+    PRINT N'No existe el usuario de SQL "' + @UsuarioApi + N'" en este servidor. Poné en @UsuarioApi el User Id de la cadena DefaultConnection de la API (no el usuario de la web).';
+ELSE IF @UsuarioApi <> N'<usuario de la API>'
 BEGIN
     DECLARE @sql nvarchar(400);
     IF DATABASE_PRINCIPAL_ID(@UsuarioApi) IS NULL
@@ -80,7 +84,10 @@ SELECT id_sucursal AS Id, nombre_sucursal AS Nombre, ver AS Ver FROM dbo.sucursa
    EXECUTE AS OWNER: el usuario de la API sólo tiene EXECUTE y hace falta IDENTITY_INSERT.
    ------------------------------------------------------------------ */
 GO
-CREATE OR ALTER PROCEDURE dbo.spWebSincronizarProductos
+IF OBJECT_ID('dbo.spWebSincronizarProductos') IS NULL
+    EXEC ('CREATE PROCEDURE dbo.spWebSincronizarProductos AS RETURN 0;');
+GO
+ALTER PROCEDURE dbo.spWebSincronizarProductos
     @Datos xml
 WITH EXECUTE AS OWNER
 AS
