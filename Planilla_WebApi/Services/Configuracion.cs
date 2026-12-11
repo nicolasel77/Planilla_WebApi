@@ -42,6 +42,7 @@
         public ReglasCargaSucursal CargaSucursal { get; set; } = new();
         public ReglasIdempotencia Idempotencia { get; set; } = new();
         public ReglasServidor Servidor { get; set; } = new();
+        public ReglasBalanzas Balanzas { get; set; } = new();
 
         internal void CompletarFaltantes()
         {
@@ -57,6 +58,7 @@
             CargaSucursal ??= new();
             Idempotencia ??= new();
             Servidor ??= new();
+            Balanzas ??= new();
 
             Empleados.ResumenTiposNoRetiro ??= new[] { 4, 5, 40 };
             Empleados.ResumenTiposSueldo ??= new[] { 1 };
@@ -70,7 +72,17 @@
             Sucursales.SucursalesExtra ??= new[] { 6002 };
             Sucursales.UsuariosVenTodas ??= new[] { "Nicolas" };
             Sebo.Productos ??= new[] { 401, 402 };
+            Balanzas.Usuarios ??= new[] { "Nicolas" };
         }
+    }
+
+    // Balanzas de la franquicia en Sistema-Web › Franquicia (base propia, Scripts/Balanzas_Franquicia.sql)
+    public class ReglasBalanzas
+    {
+        // Usuarios (administrador / sistemas) que ven todo lo de balanzas: ventas y panel de administración
+        public string[]? Usuarios { get; set; }
+        // Base de balanzas de la franquicia, en el mismo servidor que dbDatos (192.168.1.11)
+        public string Base { get; set; } = "dbBalanzaFranquicia";
     }
 
     public class ReglasFranquicia
