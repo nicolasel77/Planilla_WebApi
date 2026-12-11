@@ -8,7 +8,7 @@ namespace Planilla_WebApi.Controllers
     // Ventas de las balanzas de la franquicia (su propia base de balanzas en 192.168.1.11).
     // Las ve Sistema-Web › Franquicia › Ventas de balanzas. Pide token (política por defecto de la API) y
     // RestriccionSucursalFilter no deja que un usuario de sucursal o franquicia pida otra sucursal ni "todas" (0).
-    // Solo para Reglas:Balanzas:Usuarios (administrador / sistemas), salvo Permiso.
+    // Solo para nivel mayor a Reglas:Balanzas:NivelMinimo (o Reglas:Balanzas:Usuarios), salvo Permiso.
     [Route("api/[controller]")]
     [ApiController]
     [SoloUsuariosBalanzas]

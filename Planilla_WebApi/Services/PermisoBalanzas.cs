@@ -5,8 +5,9 @@ using Microsoft.AspNetCore.Mvc.Filters;
 namespace Planilla_WebApi.Services
 {
     /// <summary>
-    /// Todo lo de balanzas (ventas y panel de administración) es solo para los usuarios de
-    /// Reglas:Balanzas:Usuarios en appsettings.json (administrador / sistemas). Al resto le da 403.
+    /// Todo lo de balanzas (ventas y panel de administración) es solo para usuarios con nivel mayor a
+    /// Reglas:Balanzas:NivelMinimo (2: sucursales y supervisores no) o que estén en Reglas:Balanzas:Usuarios.
+    /// Al resto le da 403.
     /// </summary>
     [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true)]
     public class SoloUsuariosBalanzasAttribute : Attribute, IAuthorizationFilter
@@ -19,9 +20,17 @@ namespace Planilla_WebApi.Services
         public static bool Permitido(HttpContext http)
         {
             var nombre = http.User?.FindFirstValue(ClaimTypes.Name);
-            return !string.IsNullOrEmpty(nombre) &&
-                   (Configuracion.Reglas.Balanzas.Usuarios ?? Array.Empty<string>())
-                       .Any(u => string.Equals(u, nombre, StringComparison.OrdinalIgnoreCase));
+            if (string.IsNullOrEmpty(nombre))
+            {
+                return false;
+            }
+            var reglas = Configuracion.Reglas.Balanzas;
+            if ((reglas.Usuarios ?? Array.Empty<string>()).Any(u => string.Equals(u, nombre, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+            var nivel = RestriccionFecha.NivelUsuario(http);
+            return nivel != null && nivel.Value > reglas.NivelMinimo;
         }
 
         public void OnAuthorization(AuthorizationFilterContext context)

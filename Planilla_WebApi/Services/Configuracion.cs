@@ -72,14 +72,16 @@
             Sucursales.SucursalesExtra ??= new[] { 6002 };
             Sucursales.UsuariosVenTodas ??= new[] { "Nicolas" };
             Sebo.Productos ??= new[] { 401, 402 };
-            Balanzas.Usuarios ??= new[] { "Nicolas" };
+            Balanzas.Usuarios ??= Array.Empty<string>();
         }
     }
 
     // Balanzas de la franquicia en Sistema-Web › Franquicia (base propia, Scripts/Balanzas_Franquicia.sql)
     public class ReglasBalanzas
     {
-        // Usuarios (administrador / sistemas) que ven todo lo de balanzas: ventas y panel de administración
+        // Ven todo lo de balanzas (ventas y panel de administración) los usuarios con nivel mayor a este
+        // (1 y 2 = sucursales y supervisores no) y, además, los de la lista Usuarios.
+        public int NivelMinimo { get; set; } = 2;
         public string[]? Usuarios { get; set; }
         // Base de balanzas de la franquicia, en el mismo servidor que dbDatos (192.168.1.11)
         public string Base { get; set; } = "dbBalanzaFranquicia";
