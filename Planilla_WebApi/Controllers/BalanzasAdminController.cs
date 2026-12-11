@@ -68,21 +68,21 @@ namespace Planilla_WebApi.Controllers
             ("IdBalanza", b.idBalanza), ("Ip", b.ip), ("Puerto", b.puerto), ("Nombre", b.nombre), ("LeerVentas", b.leerVentas),
             ("Activa", b.activa), ("Usuario", Usuario));
 
+        // Productos y rubros salen de dbDatos (Programa1): se copian antes de leerlos (ver SincronizarProductos)
         [HttpGet("Rubros")]
-        public ActionResult GetRubros() => Leer(db => db.Ejecutar("spWebRubros")[0]);
+        public ActionResult GetRubros() => Leer(db => { db.SincronizarProductos(); return db.Ejecutar("spWebRubros")[0]; });
 
+        // GET api/BalanzasAdmin/Productos — { productos, aviso }; ?actualizar=true copia ya desde dbDatos
         [HttpGet("Productos")]
-        public ActionResult GetProductos() => Leer(db => db.Ejecutar("spWebProductos")[0]);
-
-        // POST api/BalanzasAdmin/Producto — idProducto 0 = nuevo
-        [HttpPost("Producto")]
-        public ActionResult PostProducto([FromBody] ProductoBalanzaEditar p) => Guardar("spWebGuardarProducto",
-            ("IdProducto", p.idProducto), ("Plu", p.plu), ("Nombre", p.nombre), ("Pesable", p.pesable), ("Ver", p.ver),
-            ("Multiplicador", p.multiplicador), ("IdTipo", p.idTipo));
+        public ActionResult GetProductos(bool actualizar = false) => Leer(db =>
+        {
+            var aviso = db.SincronizarProductos(actualizar);
+            return new { productos = db.Ejecutar("spWebProductos")[0], aviso };
+        });
 
         // GET api/BalanzasAdmin/Precios?idSucursal=1 — precios vigentes hoy en esa sucursal
         [HttpGet("Precios")]
-        public ActionResult GetPrecios(int idSucursal) => Leer(db => db.Ejecutar("spWebPrecios", ("IdSucursal", idSucursal))[0]);
+        public ActionResult GetPrecios(int idSucursal) => Leer(db => { db.SincronizarProductos(); return db.Ejecutar("spWebPrecios", ("IdSucursal", idSucursal))[0]; });
 
         // POST api/BalanzasAdmin/Precios — guarda con fecha de hoy en las sucursales elegidas; enviar = también a las balanzas
         [HttpPost("Precios")]
@@ -100,6 +100,10 @@ namespace Planilla_WebApi.Controllers
         [HttpPost("Envio")]
         public ActionResult PostEnvio([FromBody] EnvioBalanzaPedir e)
         {
+            // Que vaya con los productos de dbDatos al día (si falla, se manda con lo que ya estaba copiado)
+            try { new dbBalanzasAdmin(_conexion).SincronizarProductos(); }
+            catch (Exception ex) { Console.WriteLine(ex.Message); }
+
             string descripcion = e.tipo == "S"
                 ? (e.sobrantesEnCero ? "Sincronizar desde Sistema-Web (sin borrar)" : "Sincronizar desde Sistema-Web")
                 : "Precios desde Sistema-Web" + (e.productos == null ? " (todos)" : $" ({e.productos.Count} productos)");

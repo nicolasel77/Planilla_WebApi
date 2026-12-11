@@ -22,6 +22,12 @@
 
     Se puede correr más de una vez (vuelve a copiar nombres y sucursales nuevas). Sucursales con Ver = 0 en
     dbDatos quedan ocultas.
+
+    Productos y rubros: salen de dbDatos.dbo.Productos y dbDatos.dbo.TipoProductos (se cargan en Programa1).
+    La API los lee de dbDatos y los pasa a dbo.spWebSincronizarProductos (creado acá) antes de mostrar productos o
+    precios y antes de cada envío. Mismo número: id_producto = Productos.Id, PLU (Alias) = Productos.Id,
+    id_tipo = Id_Tipo; Ver, Pesable y Multiplicador iguales. Nunca borra productos (se perderían ventas): uno que
+    ya no está en dbDatos queda oculto.
 */
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
@@ -67,3 +73,93 @@ ELSE
     PRINT N'Falta poner @UsuarioApi: la API no va a poder usar la base hasta darle el rol SistemaWeb.';
 
 SELECT id_sucursal AS Id, nombre_sucursal AS Nombre, ver AS Ver FROM dbo.sucursales ORDER BY id_sucursal;
+
+/* ------------------------------------------------------------------
+   Productos y rubros desde dbDatos (los manda la API en XML):
+     <d><t id="1" n="Vacuno"/>...<p id="101" n="Asado" v="1" t="1" s="1" m="1"/>...</d>
+   EXECUTE AS OWNER: el usuario de la API sólo tiene EXECUTE y hace falta IDENTITY_INSERT.
+   ------------------------------------------------------------------ */
+GO
+CREATE OR ALTER PROCEDURE dbo.spWebSincronizarProductos
+    @Datos xml
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @t TABLE (Id int PRIMARY KEY, Nombre varchar(50));
+    INSERT INTO @t
+    SELECT x.value('@id', 'int'), LEFT(x.value('@n', 'nvarchar(200)'), 50)
+    FROM @Datos.nodes('/d/t') a(x);
+
+    DECLARE @p TABLE (Id int PRIMARY KEY, Nombre varchar(100), Ver bit, IdTipo int NULL, Pesable bit, Mult float);
+    INSERT INTO @p
+    SELECT x.value('@id', 'int'), LEFT(x.value('@n', 'nvarchar(200)'), 100), x.value('@v', 'bit'),
+           NULLIF(x.value('@t', 'int'), 0), x.value('@s', 'bit'), ISNULL(NULLIF(x.value('@m', 'float'), 0), 1)
+    FROM @Datos.nodes('/d/p') a(x);
+
+    IF NOT EXISTS (SELECT 1 FROM @p)
+    BEGIN
+        SELECT CAST(N'No llegó ningún producto de dbDatos: no se cambió nada.' AS nvarchar(300)) AS Problema, 0 AS Id;
+        RETURN;
+    END;
+
+    -- Un rubro que no está en TipoProductos no se puede usar (clave foránea)
+    UPDATE p SET IdTipo = NULL FROM @p p WHERE p.IdTipo IS NOT NULL AND NOT EXISTS (SELECT 1 FROM @t t WHERE t.Id = p.IdTipo);
+
+    -- PLU = Id. Si ese PLU lo usa otro producto que no viene de dbDatos, o es un PLU genérico, no se le pone PLU.
+    DECLARE @sinPlu int = (SELECT COUNT(*) FROM @p p
+        WHERE EXISTS (SELECT 1 FROM dbo.productos o WHERE o.Alias = p.Id AND o.id_producto <> p.Id
+                                                    AND NOT EXISTS (SELECT 1 FROM @p q WHERE q.Id = o.id_producto))
+           OR EXISTS (SELECT 1 FROM dbo.PlusGenericos g WHERE g.PLU = p.Id)
+           OR p.Id NOT BETWEEN 1 AND 99999);
+
+    BEGIN TRAN;
+
+    SET IDENTITY_INSERT dbo.tipo_producto ON;
+    INSERT INTO dbo.tipo_producto (id_tipo_producto, nombre_tipo)
+    SELECT t.Id, t.Nombre FROM @t t WHERE NOT EXISTS (SELECT 1 FROM dbo.tipo_producto x WHERE x.id_tipo_producto = t.Id);
+    SET IDENTITY_INSERT dbo.tipo_producto OFF;
+    UPDATE x SET nombre_tipo = t.Nombre FROM dbo.tipo_producto x JOIN @t t ON t.Id = x.id_tipo_producto
+    WHERE ISNULL(x.nombre_tipo, '') COLLATE Latin1_General_BIN <> ISNULL(t.Nombre, '') COLLATE Latin1_General_BIN;
+
+    -- Primero se sacan los PLU que van a cambiar, para que el control de PLU repetido no salte a mitad de camino
+    UPDATE o SET Alias = 0
+    FROM dbo.productos o
+    WHERE o.Alias <> 0 AND EXISTS (SELECT 1 FROM @p p WHERE p.Id = o.Alias AND p.Id <> o.id_producto)
+      AND EXISTS (SELECT 1 FROM @p q WHERE q.Id = o.id_producto);
+
+    UPDATE x SET nombre_producto = p.Nombre, ver = p.Ver, id_tipo = p.IdTipo, pesable = p.Pesable, multiplicador = p.Mult
+    FROM dbo.productos x JOIN @p p ON p.Id = x.id_producto
+    WHERE ISNULL(x.nombre_producto, '') COLLATE Latin1_General_BIN <> ISNULL(p.Nombre, '') COLLATE Latin1_General_BIN OR ISNULL(x.ver, 0) <> p.Ver
+       OR ISNULL(x.id_tipo, -1) <> ISNULL(p.IdTipo, -1) OR ISNULL(x.pesable, 0) <> p.Pesable
+       OR ISNULL(x.multiplicador, 0) <> p.Mult;
+
+    SET IDENTITY_INSERT dbo.productos ON;
+    INSERT INTO dbo.productos (id_producto, nombre_producto, pesable, ver, multiplicador, id_tipo, Alias)
+    SELECT p.Id, p.Nombre, p.Pesable, p.Ver, p.Mult, p.IdTipo, 0
+    FROM @p p WHERE NOT EXISTS (SELECT 1 FROM dbo.productos x WHERE x.id_producto = p.Id);
+    SET IDENTITY_INSERT dbo.productos OFF;
+
+    UPDATE x SET Alias = p.Id
+    FROM dbo.productos x JOIN @p p ON p.Id = x.id_producto
+    WHERE ISNULL(x.Alias, 0) <> p.Id
+      AND p.Id BETWEEN 1 AND 99999
+      AND NOT EXISTS (SELECT 1 FROM dbo.PlusGenericos g WHERE g.PLU = p.Id)
+      AND NOT EXISTS (SELECT 1 FROM dbo.productos o WHERE o.Alias = p.Id AND o.id_producto <> x.id_producto);
+
+    -- Los que ya no están en dbDatos no se borran (tienen ventas): quedan ocultos
+    UPDATE x SET ver = 0
+    FROM dbo.productos x
+    WHERE ISNULL(x.ver, 0) = 1 AND NOT EXISTS (SELECT 1 FROM @p p WHERE p.Id = x.id_producto);
+
+    COMMIT;
+
+    SELECT CASE WHEN @sinPlu > 0 THEN CAST(@sinPlu AS nvarchar(10)) + N' productos quedaron sin PLU porque su número ya lo usa otro o es un PLU genérico.' END AS Problema,
+           (SELECT COUNT(*) FROM @p) AS Id;
+END;
+GO
+GRANT EXECUTE ON dbo.spWebSincronizarProductos TO SistemaWeb;
+GO
+
