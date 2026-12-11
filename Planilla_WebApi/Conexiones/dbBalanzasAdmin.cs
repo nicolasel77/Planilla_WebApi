@@ -6,10 +6,9 @@ using Planilla_WebApi.Services;
 namespace Planilla_WebApi.Conexiones
 {
     /// <summary>
-    /// Panel de administración de balanzas. La API no se conecta a dbBalanza: desde dbDatos (192.168.1.11)
-    /// ejecuta los procedimientos dbo.spWeb* de dbBalanza por el servidor vinculado
-    /// (Reglas:Balanzas:ServidorVinculado, con "rpc out"). Esos procedimientos tienen las reglas
-    /// (Balanza26/Oficina/sql/036_pedidos_web.sql).
+    /// Balanzas de la franquicia. Con la conexión de siempre (192.168.1.11) ejecuta los procedimientos dbo.spWeb*
+    /// de su base de balanzas (Reglas:Balanzas:Base, misma instancia que dbDatos). Esos procedimientos tienen las
+    /// reglas (Balanza26/Oficina/sql/036_pedidos_web.sql); la API no toca las tablas.
     /// </summary>
     public class dbBalanzasAdmin
     {
@@ -21,15 +20,15 @@ namespace Planilla_WebApi.Conexiones
             cadena = cadenaConexion;
         }
 
-        // [BALANZAS].[dbBalanza].dbo.spWebX — el servidor y la base salen de appsettings, no del pedido
-        static string Procedimiento(string nombre)
+        // [dbBalanzaFranquicia].dbo.spWebX — la base sale de appsettings, no del pedido
+        internal static string Procedimiento(string nombre)
         {
-            var r = Configuracion.Reglas.Balanzas;
-            if (!NombreValido.IsMatch(r.ServidorVinculado) || !NombreValido.IsMatch(r.Base))
+            var b = Configuracion.Reglas.Balanzas.Base;
+            if (!NombreValido.IsMatch(b))
             {
-                throw new InvalidOperationException("Reglas:Balanzas:ServidorVinculado o Base no son válidos en appsettings.json");
+                throw new InvalidOperationException("Reglas:Balanzas:Base no es válida en appsettings.json");
             }
-            return $"[{r.ServidorVinculado}].[{r.Base}].dbo.{nombre}";
+            return $"[{b}].dbo.{nombre}";
         }
 
         /// <summary>

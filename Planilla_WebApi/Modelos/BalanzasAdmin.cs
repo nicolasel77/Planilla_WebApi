@@ -1,6 +1,6 @@
 namespace Planilla_WebApi.Modelos
 {
-    // Lo que manda Sistema-Web al panel de administración de balanzas (dbBalanza, procedimientos spWeb*)
+    // Lo que manda Sistema-Web al panel de administración de balanzas (base de balanzas de la franquicia, procedimientos spWeb*)
 
     public class BalanzaEditar
     {

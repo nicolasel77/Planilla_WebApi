@@ -7,9 +7,9 @@ using Planilla_WebApi.Services;
 
 namespace Planilla_WebApi.Controllers
 {
-    // Panel de administración de las balanzas de El Plateado (dbBalanza en 100.115.164.56), por el servidor
-    // vinculado de dbDatos. Solo para Reglas:Balanzas:Usuarios. Las sucursales son las de dbBalanza (no las de
-    // dbDatos), por eso no aplica la restricción por sucursal.
+    // Panel de administración de las balanzas de la franquicia (su base de balanzas en 192.168.1.11, ver
+    // Scripts/Balanzas_Franquicia.sql). Solo para Reglas:Balanzas:Usuarios (administrador / sistemas), que
+    // administran todas las sucursales: por eso no aplica la restricción por sucursal.
     [Route("api/[controller]")]
     [ApiController]
     [SoloUsuariosBalanzas]
@@ -54,7 +54,7 @@ namespace Planilla_WebApi.Controllers
 
         static string Lista(IEnumerable<int> ids) => string.Join(",", ids.Where(i => i > 0).Distinct());
 
-        // GET api/BalanzasAdmin/Sucursales — sucursales de dbBalanza y sus balanzas
+        // GET api/BalanzasAdmin/Sucursales — sucursales (mismo número que en dbDatos) y sus balanzas
         [HttpGet("Sucursales")]
         public ActionResult GetSucursales() => Leer(db =>
         {
@@ -80,9 +80,9 @@ namespace Planilla_WebApi.Controllers
             ("IdProducto", p.idProducto), ("Plu", p.plu), ("Nombre", p.nombre), ("Pesable", p.pesable), ("Ver", p.ver),
             ("Multiplicador", p.multiplicador), ("IdTipo", p.idTipo));
 
-        // GET api/BalanzasAdmin/Precios?idSucursalBalanza=1 — precios vigentes hoy en esa sucursal de dbBalanza
+        // GET api/BalanzasAdmin/Precios?idSucursal=1 — precios vigentes hoy en esa sucursal
         [HttpGet("Precios")]
-        public ActionResult GetPrecios(int idSucursalBalanza) => Leer(db => db.Ejecutar("spWebPrecios", ("IdSucursal", idSucursalBalanza))[0]);
+        public ActionResult GetPrecios(int idSucursal) => Leer(db => db.Ejecutar("spWebPrecios", ("IdSucursal", idSucursal))[0]);
 
         // POST api/BalanzasAdmin/Precios — guarda con fecha de hoy en las sucursales elegidas; enviar = también a las balanzas
         [HttpPost("Precios")]

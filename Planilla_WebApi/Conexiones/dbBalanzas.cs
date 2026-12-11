@@ -4,7 +4,7 @@ using System.Data.SqlClient;
 
 namespace Planilla_WebApi.Conexiones
 {
-    // Ventas de las balanzas copiadas de dbBalanza (Scripts/Balanzas_Ventas.sql)
+    // Ventas de las balanzas de la franquicia (dbo.spWebVentasResumen de su base de balanzas)
     public class dbBalanzas
     {
         readonly string cadena;
@@ -14,15 +14,15 @@ namespace Planilla_WebApi.Conexiones
             cadena = cadenaConexion;
         }
 
-        // sp_Balanzas_Resumen devuelve 6 resultados: totales, días, balanzas, turnos, productos y estado de la copia.
+        // spWebVentasResumen devuelve 6 resultados: totales, días, balanzas, turnos, productos y estado de la lectura.
         internal Balanzas_Resumen Resumen(DateTime desde, DateTime hasta, int sucursal)
         {
             var r = new Balanzas_Resumen();
             using var sql = new SqlConnection(cadena);
-            using var cmd = new SqlCommand("dbo.sp_Balanzas_Resumen", sql) { CommandType = CommandType.StoredProcedure };
+            using var cmd = new SqlCommand("EXEC " + dbBalanzasAdmin.Procedimiento("spWebVentasResumen") + " @Desde, @Hasta, @IdSucursal", sql);
             cmd.Parameters.Add("@Desde", SqlDbType.Date).Value = desde.Date;
             cmd.Parameters.Add("@Hasta", SqlDbType.Date).Value = hasta.Date;
-            cmd.Parameters.Add("@Sucursal", SqlDbType.Int).Value = sucursal;
+            cmd.Parameters.Add("@IdSucursal", SqlDbType.Int).Value = sucursal;
             sql.Open();
             using var rd = cmd.ExecuteReader();
 
@@ -89,33 +89,25 @@ namespace Planilla_WebApi.Conexiones
             {
                 r.estado = new Balanzas_Estado
                 {
-                    ultimaCopia = rd["UltimaCopia"] == DBNull.Value ? null : Convert.ToDateTime(rd["UltimaCopia"]),
-                    errorCopia = rd["ErrorCopia"] == DBNull.Value ? null : Convert.ToString(rd["ErrorCopia"]),
+                    ultimaLectura = rd["UltimaLectura"] == DBNull.Value ? null : Convert.ToDateTime(rd["UltimaLectura"]),
+                    errorLectura = rd["ErrorLectura"] == DBNull.Value ? null : Convert.ToString(rd["ErrorLectura"]),
                     ultimaVenta = rd["UltimaVenta"] == DBNull.Value ? null : Convert.ToDateTime(rd["UltimaVenta"])
                 };
             }
             return r;
         }
 
-        // Sucursales de dbDatos que tienen balanzas (las que ya tienen la equivalencia cargada).
+        // Sucursales que tienen alguna balanza activa (mismo número que en dbDatos).
         internal IList<Balanzas_Sucursal> Sucursales()
         {
-            var lista = new List<Balanzas_Sucursal>();
-            using var sql = new SqlConnection(cadena);
-            using var cmd = new SqlCommand(@"
-                SELECT b.Id_Sucursal, MIN(ISNULL(s.Nombre, b.Nombre)) AS Nombre
-                FROM dbo.Balanzas_Sucursales b
-                LEFT JOIN dbo.Sucursales s ON s.Id = b.Id_Sucursal
-                WHERE b.Id_Sucursal IS NOT NULL
-                GROUP BY b.Id_Sucursal
-                ORDER BY b.Id_Sucursal", sql);
-            sql.Open();
-            using var rd = cmd.ExecuteReader();
-            while (rd.Read())
-            {
-                lista.Add(new Balanzas_Sucursal { id = rd.GetInt32(0), nombre = Convert.ToString(rd[1]) ?? "" });
-            }
-            return lista;
+            var r = new dbBalanzasAdmin(cadena).Ejecutar("spWebSucursales");
+            var conBalanzas = r.Count > 1
+                ? r[1].Where(b => Convert.ToBoolean(b["activa"])).Select(b => Convert.ToInt32(b["idSucursal"])).ToHashSet()
+                : new HashSet<int>();
+            return r[0]
+                .Where(s => conBalanzas.Contains(Convert.ToInt32(s["idSucursal"])))
+                .Select(s => new Balanzas_Sucursal { id = Convert.ToInt32(s["idSucursal"]), nombre = Convert.ToString(s["nombre"]) ?? "" })
+                .ToList();
         }
 
         static Balanzas_Grupo Grupo(SqlDataReader rd, string id, string nombre) => new()

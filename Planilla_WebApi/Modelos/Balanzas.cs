@@ -1,6 +1,6 @@
 namespace Planilla_WebApi.Modelos
 {
-    // Ventas de las balanzas (copia de dbBalanza en dbDatos, ver Scripts/Balanzas_Ventas.sql)
+    // Ventas de las balanzas de la franquicia (base propia, ver Scripts/Balanzas_Franquicia.sql)
 
     public class Balanzas_Resumen
     {
@@ -59,8 +59,8 @@ namespace Planilla_WebApi.Modelos
 
     public class Balanzas_Estado
     {
-        public DateTime? ultimaCopia { get; set; }
-        public string? errorCopia { get; set; }
+        public DateTime? ultimaLectura { get; set; }
+        public string? errorLectura { get; set; }
         public DateTime? ultimaVenta { get; set; }
     }
 

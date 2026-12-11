@@ -5,7 +5,7 @@ using Planilla_WebApi.Services;
 
 namespace Planilla_WebApi.Controllers
 {
-    // Ventas de las balanzas de El Plateado (dbBalanza), copiadas a dbDatos por dbo.sp_Balanzas_Copiar.
+    // Ventas de las balanzas de la franquicia (su propia base de balanzas en 192.168.1.11).
     // Las ve Sistema-Web › Franquicia › Ventas de balanzas. Pide token (política por defecto de la API) y
     // RestriccionSucursalFilter no deja que un usuario de sucursal o franquicia pida otra sucursal ni "todas" (0).
     // Solo para Reglas:Balanzas:Usuarios (administrador / sistemas), salvo Permiso.

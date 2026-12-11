@@ -76,14 +76,13 @@
         }
     }
 
-    // Balanzas de El Plateado (dbBalanza) en Sistema-Web › Franquicia
+    // Balanzas de la franquicia en Sistema-Web › Franquicia (base propia, Scripts/Balanzas_Franquicia.sql)
     public class ReglasBalanzas
     {
         // Usuarios (administrador / sistemas) que ven todo lo de balanzas: ventas y panel de administración
         public string[]? Usuarios { get; set; }
-        // Servidor vinculado de dbDatos que apunta a dbBalanza (100.115.164.56); necesita "rpc out"
-        public string ServidorVinculado { get; set; } = "BALANZAS";
-        public string Base { get; set; } = "dbBalanza";
+        // Base de balanzas de la franquicia, en el mismo servidor que dbDatos (192.168.1.11)
+        public string Base { get; set; } = "dbBalanzaFranquicia";
     }
 
     public class ReglasFranquicia
