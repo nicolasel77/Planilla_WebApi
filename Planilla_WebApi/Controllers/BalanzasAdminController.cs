@@ -8,7 +8,7 @@ using Planilla_WebApi.Services;
 namespace Planilla_WebApi.Controllers
 {
     // Panel de administración de las balanzas de la franquicia (su base de balanzas en 192.168.1.11, ver
-    // Scripts/Balanzas_Franquicia.sql). Solo para Reglas:Balanzas:Usuarios (administrador / sistemas), que
+    // Scripts/Balanzas_Franquicia.sql). Solo para nivel mayor a Reglas:Balanzas:NivelMinimo, que
     // administran todas las sucursales: por eso no aplica la restricción por sucursal.
     [Route("api/[controller]")]
     [ApiController]
