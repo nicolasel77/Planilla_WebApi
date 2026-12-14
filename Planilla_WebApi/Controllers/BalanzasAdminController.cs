@@ -1,4 +1,4 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Planilla_WebApi.Conexiones;
 using Planilla_WebApi.Modelos;
@@ -156,5 +156,84 @@ namespace Planilla_WebApi.Controllers
         [SoloAdministradoresBalanzas]
         public ActionResult PostReintentar(int idEnvio, int? idBalanza) =>
             Guardar("spWebReintentarEnvio", ("IdEnvio", idEnvio), ("IdBalanza", idBalanza));
+
+        // ---------- Configuración (sólo administradores) ----------
+
+        // GET api/BalanzasAdmin/Configuracion — teclas, publicidad, tiempos, configuración general, empresa por sucursal y PLU
+        [HttpGet("Configuracion")]
+        [SoloAdministradoresBalanzas]
+        public ActionResult GetConfiguracion() => Leer(db =>
+        {
+            db.SincronizarProductos();
+            var r = db.Ejecutar("spWebConfiguracion");
+            var opciones = r.Count > 2 ? r[2].FirstOrDefault() : null;
+            return new
+            {
+                teclas = r[0],
+                mensajes = r.Count > 1 ? r[1] : new(),
+                tiempos = opciones?.GetValueOrDefault("tiempos"),
+                teclasBorradas = opciones?.GetValueOrDefault("teclasBorradas"),
+                publicidadBorrada = opciones?.GetValueOrDefault("publicidadBorrada"),
+                opcionesGenerales = opciones?.GetValueOrDefault("opcionesGenerales"),
+                empresas = r.Count > 3 ? r[3] : new(),
+                plus = r.Count > 4 ? r[4] : new(),
+            };
+        });
+
+        [HttpPut("Configuracion/Tecla")]
+        [SoloAdministradoresBalanzas]
+        public ActionResult PutTecla([FromBody] TeclaBalanzaGuardar t) => Guardar("spWebGuardarTecla",
+            ("Tecla", t.tecla), ("Nivel", t.nivel), ("Entidad", t.entidad), ("Codigo1", t.codigo1), ("Codigo2", t.codigo2));
+
+        [HttpDelete("Configuracion/Tecla")]
+        [SoloAdministradoresBalanzas]
+        public ActionResult DeleteTecla(string tecla, int nivel) => Guardar("spWebBorrarTecla", ("Tecla", tecla), ("Nivel", nivel));
+
+        [HttpPut("Configuracion/Mensaje")]
+        [SoloAdministradoresBalanzas]
+        public ActionResult PutMensaje([FromBody] MensajeBalanzaGuardar m) => Guardar("spWebGuardarMensaje",
+            ("Codigo", m.codigo), ("Texto", m.texto), ("Efecto", 1), ("Imagen", 0), ("Sonido", 0));
+
+        [HttpDelete("Configuracion/Mensaje/{codigo:int}")]
+        [SoloAdministradoresBalanzas]
+        public ActionResult DeleteMensaje(int codigo) => Guardar("spWebBorrarMensaje", ("Codigo", codigo));
+
+        [HttpPut("Configuracion/Tiempos")]
+        [SoloAdministradoresBalanzas]
+        public ActionResult PutTiempos([FromBody] TiemposPublicidadGuardar t) => Guardar("spWebGuardarTiemposPublicidad",
+            ("Espera", t.espera), ("Duracion", t.duracion), ("PantallaCompleta", t.pantallaCompleta));
+
+        [HttpPut("Configuracion/Empresa")]
+        [SoloAdministradoresBalanzas]
+        public ActionResult PutEmpresa([FromBody] EmpresaBalanzaGuardar e) => Guardar("spWebGuardarEmpresa",
+            ("IdSucursal", e.idSucursal), ("Codigo", e.codigo), ("Nombre", e.nombre), ("Direccion", e.direccion));
+
+        [HttpPut("Configuracion/Opciones")]
+        [SoloAdministradoresBalanzas]
+        public ActionResult PutOpciones([FromBody] OpcionesBalanzaGuardar o) => Guardar("spWebGuardarOpcionesBalanza",
+            ("NivelImpresion", o.nivelImpresion), ("LargoEtiquetaDecimas", o.largoEtiquetaDecimas), ("PapelContinuo", o.papelContinuo),
+            ("TalonTique", o.talonTique), ("CopiaTique", o.copiaTique), ("ImpresorActivo", o.impresorActivo),
+            ("AutodeteccionPapel", o.autodeteccionPapel), ("InicioPesable", o.inicioPesable), ("PesoEnCodigo", o.pesoEnCodigo),
+            ("InicioNoPesable", o.inicioNoPesable), ("UnidadesEnCodigo", o.unidadesEnCodigo), ("FormatoCodigo", o.formatoCodigo),
+            ("CodigoIndividualEnSuma", o.codigoIndividualEnSuma), ("Brillo", o.brillo), ("DisenoVisor", o.disenoVisor),
+            ("BeepTeclas", o.beepTeclas), ("Vendedores36", o.vendedores36), ("ClaveSuma", o.claveSuma),
+            ("ClaveProgramacion", o.claveProgramacion));
+
+        static readonly Dictionary<char, string> NombresPartes = new()
+        {
+            ['H'] = "hora", ['B'] = "prueba", ['E'] = "empresa", ['T'] = "teclas", ['M'] = "publicidad", ['G'] = "configuración general",
+        };
+
+        // POST api/BalanzasAdmin/Configuracion/Envio — mandar a las balanzas las partes elegidas (ninguna borra ventas)
+        [HttpPost("Configuracion/Envio")]
+        [SoloAdministradoresBalanzas]
+        public ActionResult PostConfiguracionEnvio([FromBody] ConfiguracionBalanzaPedir c)
+        {
+            var partes = new string((c.partes ?? "").ToUpperInvariant().Where(NombresPartes.ContainsKey).Distinct().ToArray());
+            var descripcion = "Configuración desde Sistema-Web: " + string.Join(", ", partes.Select(p => NombresPartes[p]));
+            return Guardar("spWebPedirConfiguracion", ("Partes", partes), ("Sucursales", Lista(c.sucursales)),
+                ("Balanzas", c.balanzas == null || c.balanzas.Count == 0 ? null : Lista(c.balanzas)),
+                ("Usuario", Usuario), ("Descripcion", descripcion));
+        }
     }
 }
