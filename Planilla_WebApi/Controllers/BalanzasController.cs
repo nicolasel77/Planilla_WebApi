@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Planilla_WebApi.Conexiones;
 using Planilla_WebApi.Modelos;
@@ -74,6 +75,81 @@ namespace Planilla_WebApi.Controllers
             {
                 Console.WriteLine(ex.Message);
                 return BadRequest("No se pudieron leer las sucursales con balanzas");
+            }
+        }
+
+        // ---- Leer ventas (Balanza26 Oficina/sql/040_lectura_web.sql) ----
+        // Deja un pedido en dbo.PedidosLectura y el lector de balanzas lo atiende a los pocos segundos. Leer guarda las
+        // ventas en la base y recién después las borra de la balanza (y pone en cero el total del visor): la web avisa y
+        // pide confirmación. Cada sucursal pide la suya (RestriccionSucursalFilter); los administradores, cualquiera.
+
+        string Usuario => User.FindFirstValue(ClaimTypes.Name) ?? "?";
+
+        int Sucursal(int sucursal)
+        {
+            int desplazamiento = Configuracion.Reglas.Sucursales.DesplazamientoFranquicia;
+            return sucursal > desplazamiento ? sucursal - desplazamiento : sucursal;
+        }
+
+        // POST api/Balanzas/Lectura?sucursal=1
+        [HttpPost("Lectura")]
+        public ActionResult PostLectura(int sucursal)
+        {
+            sucursal = Sucursal(sucursal);
+            if (sucursal <= 0)
+            {
+                return BadRequest("Elegí la sucursal");
+            }
+            try
+            {
+                var (problema, id) = new dbBalanzasAdmin(_conexion).Guardar("spWebPedirLectura", ("IdSucursal", sucursal), ("Usuario", Usuario));
+                if (problema != null)
+                {
+                    return BadRequest(problema);
+                }
+                return Ok(new { id });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex.Message);
+                return BadRequest("No se pudo pedir la lectura");
+            }
+        }
+
+        // GET api/Balanzas/Lectura/15 — cómo va: estado P esperando, L leyendo, O listo, X alguna balanza no se pudo leer
+        [HttpGet("Lectura/{id:int}")]
+        public ActionResult GetLectura(int id)
+        {
+            try
+            {
+                var fila = new dbBalanzasAdmin(_conexion).Ejecutar("spWebEstadoLectura", ("IdPedido", id)).FirstOrDefault()?.FirstOrDefault();
+                if (fila == null || !RestriccionSucursal.PuedeUsar(HttpContext, Convert.ToInt32(fila["idSucursal"])))
+                {
+                    return NotFound("No existe esa lectura");
+                }
+                return Ok(fila);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex.Message);
+                return BadRequest("No se pudo ver la lectura");
+            }
+        }
+
+        // GET api/Balanzas/Lecturas?sucursal=1 — últimas lecturas (sucursal 0 = todas, solo si ve todas)
+        [HttpGet("Lecturas")]
+        public ActionResult GetLecturas(int sucursal)
+        {
+            sucursal = Sucursal(sucursal);
+            try
+            {
+                var lista = new dbBalanzasAdmin(_conexion).Ejecutar("spWebLecturas", ("IdSucursal", sucursal > 0 ? sucursal : null), ("Cantidad", 20)).FirstOrDefault() ?? new();
+                return Ok(lista);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex.Message);
+                return BadRequest("No se pudieron leer las lecturas");
             }
         }
     }
