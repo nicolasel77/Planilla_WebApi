@@ -177,6 +177,38 @@ namespace Planilla_WebApi.Conexiones
             return lista;
         }
 
+        /// <summary>
+        /// Sucursales propias con ubicación cargada (columnas Latitud y Longitud de Sucursales,
+        /// Scripts/Sucursales_Ubicacion.sql). Si el script no se corrió todavía, devuelve null.
+        /// </summary>
+        public IList<UbicacionSucursal>? Ubicaciones()
+        {
+            var lista = new List<UbicacionSucursal>();
+            using var con = new SqlConnection(Configuracion.Conexion);
+            con.Open();
+
+            using (var chequeo = new SqlCommand("SELECT CASE WHEN COL_LENGTH('dbo.Sucursales', 'Latitud') IS NULL OR COL_LENGTH('dbo.Sucursales', 'Longitud') IS NULL THEN 0 ELSE 1 END", con))
+            {
+                if (Convert.ToInt32(chequeo.ExecuteScalar()) == 0) return null;
+            }
+
+            using var cmd = new SqlCommand(
+                "SELECT Id, Nombre, Latitud, Longitud FROM Sucursales " +
+                "WHERE Propio = 1 AND Latitud IS NOT NULL AND Longitud IS NOT NULL ORDER BY Id", con);
+            using var dr = cmd.ExecuteReader();
+            while (dr.Read())
+            {
+                lista.Add(new UbicacionSucursal
+                {
+                    Suc = Convert.ToInt32(dr["Id"]),
+                    Nombre = dr["Nombre"] == DBNull.Value ? "" : dr["Nombre"].ToString()!.Trim(),
+                    Latitud = Convert.ToDouble(dr["Latitud"]),
+                    Longitud = Convert.ToDouble(dr["Longitud"])
+                });
+            }
+            return lista;
+        }
+
         private static double Numero(object valor)
         {
             return valor == DBNull.Value ? 0 : Convert.ToDouble(valor);

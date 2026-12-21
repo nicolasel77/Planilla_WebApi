@@ -66,5 +66,31 @@ namespace Planilla_WebApi.Controllers
             }
         }
 
+        // Ubicación de las sucursales propias para el mapa de ventas. Solo oficina, como MapaCalor.
+        // GET: api/Analisis/Ubicaciones
+        [HttpGet("Ubicaciones"), Authorize]
+        public ActionResult<IList<UbicacionSucursal>> GetUbicaciones()
+        {
+            if (RestriccionSucursal.SucursalPermitida(HttpContext) != null)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, RestriccionSucursal.Mensaje);
+            }
+
+            try
+            {
+                var lista = db.Ubicaciones();
+                if (lista == null)
+                {
+                    return StatusCode(StatusCodes.Status501NotImplemented, "Falta correr Scripts/Sucursales_Ubicacion.sql en dbDatos.");
+                }
+                return Ok(lista);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("Error en Ubicaciones: " + ex.Message);
+                return StatusCode(StatusCodes.Status500InternalServerError, "No se pudieron leer las ubicaciones.");
+            }
+        }
+
     }
 }
