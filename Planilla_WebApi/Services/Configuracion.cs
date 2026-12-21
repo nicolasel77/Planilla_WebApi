@@ -212,6 +212,9 @@
 
         /// <summary>Cantidad que se pasa a sp_Analisis (@Cant).</summary>
         public int CantidadSemanas { get; set; } = 9;
+
+        /// <summary>Mapa de calor de ventas: cuántas semanas hacia atrás se pueden pedir como máximo.</summary>
+        public int MapaCalorSemanasMaximas { get; set; } = 156;
     }
 
     public class ReglasSesion
