@@ -142,6 +142,44 @@ namespace Planilla_WebApi.Conexiones
             }
             return null;
         }
+            /// <summary>
+        /// Venta semanal de cada sucursal propia entre dos semanas, para el mapa de calor
+        /// (misma vista que usa Programa1 en Resumen de Sucursales).
+        /// </summary>
+        public IList<MapaCalor> MapaCalor(DateTime desde, DateTime hasta)
+        {
+            var lista = new List<MapaCalor>();
+            using var con = new SqlConnection(Configuracion.Conexion);
+            using var cmd = new SqlCommand(
+                "SELECT E.Semana, E.ID_Sucursales, S.Nombre, S.Ver, E.Carne, E.Pollo, E.Clientes, E.Balance " +
+                "FROM vw_Estadisticas_Sucursal E INNER JOIN Sucursales S ON S.Id = E.ID_Sucursales " +
+                "WHERE S.Propio = 1 AND E.Semana BETWEEN @desde AND @hasta " +
+                "ORDER BY E.ID_Sucursales, E.Semana", con);
+            cmd.Parameters.Add("@desde", SqlDbType.Date).Value = desde.Date;
+            cmd.Parameters.Add("@hasta", SqlDbType.Date).Value = hasta.Date;
+
+            con.Open();
+            using var dr = cmd.ExecuteReader();
+            while (dr.Read())
+            {
+                lista.Add(new MapaCalor
+                {
+                    Semana = Convert.ToDateTime(dr["Semana"]),
+                    Suc = Convert.ToInt32(dr["ID_Sucursales"]),
+                    Nombre = dr["Nombre"] == DBNull.Value ? "" : dr["Nombre"].ToString()!.Trim(),
+                    Ver = dr["Ver"] != DBNull.Value && Convert.ToBoolean(dr["Ver"]),
+                    Carne = Numero(dr["Carne"]),
+                    Pollo = Numero(dr["Pollo"]),
+                    Clientes = Numero(dr["Clientes"]),
+                    Balance = Numero(dr["Balance"])
+                });
+            }
+            return lista;
+        }
+
+        private static double Numero(object valor)
+        {
+            return valor == DBNull.Value ? 0 : Convert.ToDouble(valor);
+        }
     }
 }
-
