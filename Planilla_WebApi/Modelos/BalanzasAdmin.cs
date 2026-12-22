@@ -75,9 +75,15 @@
         public int? claveProgramacion { get; set; }
     }
 
+    // Clave para entrar a la configuración de la balanza (clave de programación de la Kretz; de fábrica 99999)
+    public class ClaveConfiguracionGuardar
+    {
+        public int? claveProgramacion { get; set; }
+    }
+
     public class ConfiguracionBalanzaPedir
     {
-        public string partes { get; set; } = "";  // H hora, B pitido, E empresa, T teclas, M publicidad, G general
+        public string partes { get; set; } = "";  // H hora, B pitido, E empresa, T teclas, M publicidad, G general, K clave
         public List<int> sucursales { get; set; } = new();
         public List<int>? balanzas { get; set; }
     }
