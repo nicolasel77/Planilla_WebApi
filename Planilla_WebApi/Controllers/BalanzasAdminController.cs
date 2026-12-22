@@ -219,9 +219,16 @@ namespace Planilla_WebApi.Controllers
             ("BeepTeclas", o.beepTeclas), ("Vendedores36", o.vendedores36), ("ClaveSuma", o.claveSuma),
             ("ClaveProgramacion", o.claveProgramacion));
 
+        // PUT api/BalanzasAdmin/Configuracion/Clave — cambia sólo la clave para entrar a la configuración de la balanza
+        [HttpPut("Configuracion/Clave")]
+        [SoloAdministradoresBalanzas]
+        public ActionResult PutClave([FromBody] ClaveConfiguracionGuardar c) => Guardar("spWebGuardarClaveProgramacion",
+            ("ClaveProgramacion", c.claveProgramacion));
+
         static readonly Dictionary<char, string> NombresPartes = new()
         {
             ['H'] = "hora", ['B'] = "prueba", ['E'] = "empresa", ['T'] = "teclas", ['M'] = "publicidad", ['G'] = "configuración general",
+            ['K'] = "clave de configuración",
         };
 
         // POST api/BalanzasAdmin/Configuracion/Envio — mandar a las balanzas las partes elegidas (ninguna borra ventas)
