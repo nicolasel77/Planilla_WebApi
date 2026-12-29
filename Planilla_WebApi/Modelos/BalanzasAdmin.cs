@@ -18,6 +18,7 @@
         public List<int> sucursales { get; set; } = new();
         public List<int>? productos { get; set; }
         public bool sobrantesEnCero { get; set; }
+        public string? lista { get; set; }        // F precios de franquicia (si no viene), V precios de venta
     }
 
     // Configuración de las balanzas (Balanza26/Oficina/sql/039_configuracion_web.sql)
