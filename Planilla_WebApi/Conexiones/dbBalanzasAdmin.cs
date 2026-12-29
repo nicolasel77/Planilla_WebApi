@@ -124,16 +124,31 @@ namespace Planilla_WebApi.Conexiones
 
         static readonly Dictionary<int, DateTime> ultimosPrecios = new();
 
+        /// <summary>Lista de precios que tiene cada sucursal en la base de balanzas: F franquicia (la de siempre) o V venta.</summary>
+        static readonly Dictionary<int, string> listaSucursal = new();
+
+        /// <summary>F (o vacío) precios de franquicia, V precios de venta. Otra cosa: null.</summary>
+        internal static string? ListaValida(string? lista)
+        {
+            var l = string.IsNullOrWhiteSpace(lista) ? "F" : lista.Trim().ToUpperInvariant();
+            return l == "F" || l == "V" ? l : null;
+        }
+
         /// <summary>
-        /// Copia a la base de balanzas los precios de franquicia de hoy (dbDatos: dbo.f_Precio_fr, tabla
-        /// Precios_Franquicia) de esas sucursales. Cada sucursal, como mucho una vez por minuto salvo forzar.
-        /// Devuelve cuántos precios cambiaron.
+        /// Copia a la base de balanzas los precios de hoy de esas sucursales: de franquicia (dbDatos: dbo.f_Precio_fr,
+        /// tabla Precios_Franquicia) o de venta (dbo.f_Precio) si en el último envío se eligió esa lista (o lista = "V").
+        /// Cada sucursal, como mucho una vez por minuto salvo forzar. Devuelve cuántos precios cambiaron.
         /// </summary>
-        internal int SincronizarPrecios(IEnumerable<int> sucursales, bool forzar = false)
+        internal int SincronizarPrecios(IEnumerable<int> sucursales, bool forzar = false, string? lista = null)
         {
             sincronizando.Wait();
             try
             {
+                if (lista != null)
+                {
+                    // Desde un envío: esas sucursales quedan con esa lista hasta el próximo envío
+                    foreach (var suc in sucursales.Where(s => s > 0)) { listaSucursal[suc] = lista; }
+                }
                 var pendientes = sucursales.Where(s => s > 0).Distinct()
                     .Where(s => forzar || !ultimosPrecios.TryGetValue(s, out var u) || DateTime.Now - u >= TimeSpan.FromMinutes(1))
                     .ToList();
@@ -147,8 +162,9 @@ namespace Planilla_WebApi.Conexiones
                     sql.Open();
                     foreach (var suc in pendientes)
                     {
+                        var funcion = listaSucursal.TryGetValue(suc, out var l) && l == "V" ? "dbo.f_Precio" : "dbo.f_Precio_fr";
                         using var cmd = new SqlCommand(
-                            "SELECT P.Id, dbo.f_Precio_fr(GETDATE(), @suc, P.Id) AS Precio FROM dbo.Productos P WHERE P.Ver = 1", sql);
+                            $"SELECT P.Id, {funcion}(GETDATE(), @suc, P.Id) AS Precio FROM dbo.Productos P WHERE P.Ver = 1", sql);
                         cmd.Parameters.AddWithValue("@suc", suc);
                         using var rd = cmd.ExecuteReader();
                         while (rd.Read())

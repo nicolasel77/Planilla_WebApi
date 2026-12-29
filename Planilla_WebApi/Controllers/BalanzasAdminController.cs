@@ -116,12 +116,17 @@ namespace Planilla_WebApi.Controllers
         [SoloAdministradoresBalanzas]
         public ActionResult PostEnvio([FromBody] EnvioBalanzaPedir e)
         {
-            // Que vaya con productos y precios de dbDatos al día
+            var lista = dbBalanzasAdmin.ListaValida(e.lista);
+            if (lista == null)
+            {
+                return BadRequest("Lista de precios desconocida: tiene que ser F (franquicia) o V (venta).");
+            }
+            // Que vaya con productos y precios de dbDatos al día, de la lista elegida
             try
             {
                 var db = new dbBalanzasAdmin(_conexion);
                 db.SincronizarProductos(true);
-                db.SincronizarPrecios(e.sucursales, true);
+                db.SincronizarPrecios(e.sucursales, true, lista);
             }
             catch (Exception ex)
             {
@@ -132,6 +137,7 @@ namespace Planilla_WebApi.Controllers
             string descripcion = e.tipo == "S"
                 ? (e.sobrantesEnCero ? "Sincronizar desde Sistema-Web (sin borrar)" : "Sincronizar desde Sistema-Web")
                 : "Precios desde Sistema-Web" + (e.productos == null ? " (todos)" : $" ({e.productos.Count} productos)");
+            descripcion += lista == "V" ? " · precios de venta" : " · precios de franquicia";
             return Guardar("spWebPedirEnvio", ("Tipo", e.tipo), ("Sucursales", Lista(e.sucursales)),
                 ("Productos", e.productos == null ? null : Lista(e.productos)), ("SobrantesEnCero", e.sobrantesEnCero),
                 ("Usuario", Usuario), ("Descripcion", descripcion));
