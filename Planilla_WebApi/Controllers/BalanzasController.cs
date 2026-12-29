@@ -152,5 +152,96 @@ namespace Planilla_WebApi.Controllers
                 return BadRequest("No se pudieron leer las lecturas");
             }
         }
+
+        // ---- Ventas sin PLU o sin pesar (Balanza26 Oficina/sql/046_ventas_sin_plu_web.sql) ----
+        // Las carga la sucursal desde la pantalla principal de Sistema-Web, sólo si tiene balanzas. Las puede usar
+        // cualquier usuario (también las sucursales, nivel 1 y 2): RestriccionSucursalFilter no deja tocar otra sucursal.
+        // Se guardan como ventas a mano sin PLU del día de hoy; borrar sólo toca ésas, nunca las leídas de las balanzas.
+
+        // GET api/Balanzas/SinPlu?sucursal=1 — si la sucursal tiene balanzas, total de hoy y cada carga
+        [HttpGet("SinPlu")]
+        [SoloUsuariosBalanzas(Ignorar = true)]
+        public ActionResult GetSinPlu(int sucursal)
+        {
+            sucursal = Sucursal(sucursal);
+            if (sucursal <= 0)
+            {
+                return BadRequest("Elegí la sucursal");
+            }
+            try
+            {
+                var r = new dbBalanzasAdmin(_conexion).Ejecutar("spWebVentasSinPlu", ("IdSucursal", sucursal), ("Fecha", null));
+                var estado = r.FirstOrDefault()?.FirstOrDefault();
+                return Ok(new
+                {
+                    tieneBalanzas = estado != null && Convert.ToBoolean(estado["tieneBalanzas"]),
+                    fecha = estado?["fecha"],
+                    total = estado?["total"] ?? 0m,
+                    ventas = r.Count > 1 ? r[1] : new()
+                });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex.Message);
+                return BadRequest("No se pudieron leer las ventas sin PLU");
+            }
+        }
+
+        // POST api/Balanzas/SinPlu  { sucursal, importe }
+        [HttpPost("SinPlu")]
+        [SoloUsuariosBalanzas(Ignorar = true)]
+        public ActionResult PostSinPlu([FromBody] Balanzas_VentaSinPlu venta)
+        {
+            int sucursal = Sucursal(venta.sucursal);
+            if (sucursal <= 0)
+            {
+                return BadRequest("Elegí la sucursal");
+            }
+            if (venta.importe <= 0)
+            {
+                return BadRequest("Escribí un importe mayor a cero");
+            }
+            try
+            {
+                var (problema, id) = new dbBalanzasAdmin(_conexion).Guardar("spWebGuardarVentaSinPlu",
+                    ("IdSucursal", sucursal), ("Importe", Math.Round(venta.importe, 2)), ("Usuario", Usuario));
+                if (problema != null)
+                {
+                    return BadRequest(problema);
+                }
+                return Ok(new { id });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex.Message);
+                return BadRequest("No se pudo guardar la venta sin PLU");
+            }
+        }
+
+        // DELETE api/Balanzas/SinPlu/15?sucursal=1 — sólo una carga de hoy de esa sucursal
+        [HttpDelete("SinPlu/{id:long}")]
+        [SoloUsuariosBalanzas(Ignorar = true)]
+        public ActionResult DeleteSinPlu(long id, int sucursal)
+        {
+            sucursal = Sucursal(sucursal);
+            if (sucursal <= 0)
+            {
+                return BadRequest("Elegí la sucursal");
+            }
+            try
+            {
+                var (problema, _) = new dbBalanzasAdmin(_conexion).Guardar("spWebBorrarVentaSinPlu", ("IdVenta", id), ("IdSucursal", sucursal));
+                if (problema != null)
+                {
+                    return BadRequest(problema);
+                }
+                return Ok();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex.Message);
+                return BadRequest("No se pudo borrar la venta sin PLU");
+            }
+        }
     }
 }
