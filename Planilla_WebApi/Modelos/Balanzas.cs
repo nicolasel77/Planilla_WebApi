@@ -69,4 +69,11 @@ namespace Planilla_WebApi.Modelos
         public int id { get; set; }
         public string nombre { get; set; } = "";
     }
+
+    // POST api/Balanzas/SinPlu — importe vendido hoy sin PLU o sin pesar (pantalla principal de la sucursal)
+    public class Balanzas_VentaSinPlu
+    {
+        public int sucursal { get; set; }
+        public decimal importe { get; set; }
+    }
 }
